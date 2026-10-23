@@ -1,0 +1,49 @@
+{
+    "name": "edulazaro/wirefence",
+    "description": "Fences Livewire apps against tampered requests: a property sent a value no form can produce, a locked property, an unknown property or method. Answers 400 instead of a 500 in the log, and blocks the address for a while.",
+    "keywords": [
+        "laravel",
+        "livewire",
+        "security",
+        "firewall",
+        "bots",
+        "ip-blocking"
+    ],
+    "license": "MIT",
+    "type": "library",
+    "require": {
+        "php": ">=8.2",
+        "illuminate/support": "^12.0|^13.0",
+        "illuminate/database": "^12.0|^13.0",
+        "livewire/livewire": "^3.6.4|^4.0"
+    },
+    "require-dev": {
+        "phpunit/phpunit": "^11.0|^12.0",
+        "orchestra/testbench": "^10.0|^11.0"
+    },
+    "autoload": {
+        "psr-4": {
+            "EduLazaro\\Wirefence\\": "src/"
+        }
+    },
+    "autoload-dev": {
+        "psr-4": {
+            "EduLazaro\\Wirefence\\Tests\\": "tests/"
+        }
+    },
+    "authors": [
+        {
+            "name": "Edu Lazaro",
+            "email": "edu@edulazaro.com"
+        }
+    ],
+    "extra": {
+        "laravel": {
+            "providers": [
+                "EduLazaro\\Wirefence\\WirefenceServiceProvider"
+            ]
+        }
+    },
+    "minimum-stability": "stable",
+    "prefer-stable": true
+}
