@@ -8,11 +8,13 @@ use EduLazaro\Wirefence\Console\UnblockCommand;
 use EduLazaro\Wirefence\Http\Middleware\BlockFencedClients;
 use Illuminate\Console\Scheduling\Schedule;
 use Illuminate\Contracts\Http\Kernel;
+use Illuminate\Routing\Events\RouteMatched;
 use Illuminate\Support\ServiceProvider;
 use Livewire\EventBus;
 
 /**
  * Wires the fence into the application, auto-discovered: Livewire's update and call hooks, the
+ * listener that closes Livewire's upload routes when the application takes no files, the
  * middleware that turns blocked addresses away, the table, the commands and the daily prune.
  * Publishes `wirefence-config` and `wirefence-migrations`.
  *
@@ -36,7 +38,7 @@ class WirefenceServiceProvider extends ServiceProvider
     {
         $this->loadMigrationsFrom(__DIR__.'/../database/migrations');
 
-        $this->app->make(Kernel::class)->prependMiddleware(BlockFencedClients::class);
+        $this->app->make(Kernel::class)->pushMiddleware(BlockFencedClients::class);
 
         $bus = $this->app->make(EventBus::class);
 
@@ -46,6 +48,10 @@ class WirefenceServiceProvider extends ServiceProvider
 
         $bus->before('call', function ($component, $method) {
             Fence::inspectCall($component, (string) $method);
+        });
+
+        $this->app['events']->listen(RouteMatched::class, function (RouteMatched $event) {
+            Fence::inspectRoute($event->route->getName());
         });
 
         if ($this->app->runningInConsole()) {

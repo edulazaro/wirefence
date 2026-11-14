@@ -12,6 +12,7 @@ enum Signal: string
     case LockedProperty = 'locked_property';
     case UnknownProperty = 'unknown_property';
     case UnknownMethod = 'unknown_method';
+    case UploadProbe = 'upload_probe';
 
     /**
      * How many times an address may trip it within the window before it is blocked; 0 is off.

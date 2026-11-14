@@ -2,9 +2,11 @@
 
 namespace EduLazaro\Wirefence\Tests;
 
+use EduLazaro\Wirefence\Tests\Fixtures\AvatarForm;
 use EduLazaro\Wirefence\Tests\Fixtures\ProfileForm;
 use EduLazaro\Wirefence\WirefenceServiceProvider;
 use Illuminate\Foundation\Testing\RefreshDatabase;
+use Illuminate\Http\Middleware\TrustProxies;
 use Illuminate\Support\Facades\Route;
 use Illuminate\Testing\TestResponse;
 use Livewire\Livewire;
@@ -52,8 +54,19 @@ abstract class TestCase extends Orchestra
         parent::setUp();
 
         Livewire::component('profile-form', ProfileForm::class);
+        Livewire::component('avatar-form', AvatarForm::class);
 
         Route::get('/ping', fn () => 'pong')->middleware('web');
+    }
+
+    /**
+     * @return void
+     */
+    protected function tearDown(): void
+    {
+        TrustProxies::flushState();
+
+        parent::tearDown();
     }
 
     /**
@@ -63,11 +76,12 @@ abstract class TestCase extends Orchestra
      * @param  list<array<string, mixed>>  $calls
      * @param  string  $ip
      * @param  array<string, string>  $headers
+     * @param  class-string  $component
      * @return TestResponse
      */
-    protected function livewireUpdate(array $updates = [], array $calls = [], string $ip = self::BOT, array $headers = []): TestResponse
+    protected function livewireUpdate(array $updates = [], array $calls = [], string $ip = self::BOT, array $headers = [], string $component = ProfileForm::class): TestResponse
     {
-        $snapshot = Livewire::test(ProfileForm::class)->snapshot;
+        $snapshot = Livewire::test($component)->snapshot;
 
         return $this->withServerVariables(['REMOTE_ADDR' => $ip])
             ->withHeaders(['X-Livewire' => 'true'] + $headers)
@@ -89,6 +103,17 @@ abstract class TestCase extends Orchestra
     protected function methodCall(string $method): array
     {
         return ['path' => '', 'method' => $method, 'params' => [], 'metadata' => []];
+    }
+
+    /**
+     * The call Livewire's frontend makes when a file is picked: `_startUpload` with the property
+     * and the file's name, size and type.
+     *
+     * @return array<string, mixed>
+     */
+    protected function uploadCall(): array
+    {
+        return ['path' => '', 'method' => '_startUpload', 'params' => ['photo', [['name' => 'shell.php', 'size' => 120, 'type' => 'image/png']], false], 'metadata' => []];
     }
 
     /**

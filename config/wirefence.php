@@ -28,6 +28,8 @@ return [
     | - unknown_property / unknown_method: a property or method the component
     |   does not have. Above one, since a tab left open across a deploy that
     |   renamed one can send it once or twice.
+    | - upload_probe: a call to upload a file to a component that takes none,
+    |   or to any component when `uploads` is off.
     |
     */
 
@@ -36,9 +38,24 @@ return [
         'locked_property' => 1,
         'unknown_property' => 3,
         'unknown_method' => 3,
+        'upload_probe' => 1,
     ],
 
     'window_minutes' => 10,
+
+    /*
+    |--------------------------------------------------------------------------
+    | Uploads
+    |--------------------------------------------------------------------------
+    |
+    | Whether the application takes files through Livewire. Off, every upload
+    | call and Livewire's upload and preview routes answer 404, as if Livewire
+    | had no uploads, and each upload call counts as an upload_probe. Set here
+    | and not in the environment: taking files is part of the application.
+    |
+    */
+
+    'uploads' => true,
 
     /*
     |--------------------------------------------------------------------------

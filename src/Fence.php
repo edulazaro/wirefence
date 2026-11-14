@@ -11,6 +11,7 @@ use Illuminate\Support\Carbon;
 use Illuminate\Support\Facades\Cache;
 use Illuminate\Support\Facades\Log;
 use Symfony\Component\HttpFoundation\IpUtils;
+use Symfony\Component\HttpKernel\Exception\NotFoundHttpException;
 
 /**
  * Tells tampered Livewire requests apart, counts them by address and blocks the address.
@@ -24,6 +25,12 @@ class Fence
 {
     /** Builtin types a form can only fill with a scalar: an array or object sent there is forged. */
     private const SCALAR_TYPES = ['string', 'int', 'float', 'bool', 'false', 'true', 'null'];
+
+    /** The calls Livewire's frontend makes to upload a file, all methods of `WithFileUploads`. */
+    private const UPLOAD_CALLS = ['_startUpload', '_finishUpload', '_uploadErrored', '_removeUpload'];
+
+    /** Livewire's routes that take an uploaded file and show its preview, by name: Livewire 4 builds their paths. */
+    public const UPLOAD_ROUTES = ['livewire.upload-file', 'livewire.preview-file'];
 
     /**
      * Livewire's `update` hook, run before Livewire's own listeners and before anything is
@@ -68,22 +75,76 @@ class Fence
     /**
      * Livewire's `call` hook, before any method runs. A page only calls the component's own public
      * methods and Livewire's internal ones, which all start with `$` or `_` (`$refresh`, `$set`,
-     * `__dispatch`, `_startUpload`...): any other name the component lacks is forged.
+     * `__dispatch`...): any other name the component lacks is forged. The upload calls are judged
+     * apart, since they are internal only on a component that takes files.
      *
      * @param  object  $component
      * @param  string  $method
      * @return void
      *
      * @throws TamperedRequest
+     * @throws NotFoundHttpException
      */
     public static function inspectCall(object $component, string $method): void
     {
-        if (! config('wirefence.enabled') || $method === '' || str_starts_with($method, '$') || str_starts_with($method, '_') || str_contains($method, '.')) {
+        if (! config('wirefence.enabled')) {
+            return;
+        }
+
+        if (in_array($method, self::UPLOAD_CALLS, true)) {
+            self::inspectUpload($component, $method);
+
+            return;
+        }
+
+        if ($method === '' || str_starts_with($method, '$') || str_starts_with($method, '_') || str_contains($method, '.')) {
             return;
         }
 
         if (! method_exists($component, $method) || ! (new \ReflectionMethod($component, $method))->isPublic()) {
             self::refuse(Signal::UnknownMethod, $component, $method);
+        }
+    }
+
+    /**
+     * An upload call. With `uploads` off the application takes no files, so every one is a probe,
+     * answered with a 404 as if Livewire had no uploads. With it on, these methods exist only on a
+     * component using `WithFileUploads`, and a page sends them to no other: Livewire would answer
+     * that one with a 500 in the log.
+     *
+     * @param  object  $component
+     * @param  string  $method
+     * @return void
+     *
+     * @throws TamperedRequest
+     * @throws NotFoundHttpException
+     */
+    private static function inspectUpload(object $component, string $method): void
+    {
+        if (! config('wirefence.uploads', true)) {
+            self::strike(Signal::UploadProbe, self::componentName($component), $method);
+
+            throw new NotFoundHttpException;
+        }
+
+        if (! method_exists($component, $method)) {
+            self::refuse(Signal::UploadProbe, $component, $method);
+        }
+    }
+
+    /**
+     * Livewire's upload and preview routes when the application takes no files: a 404, as if they
+     * did not exist. Not a strike, since nothing about a request to them is forged.
+     *
+     * @param  string|null  $route  The matched route's name.
+     * @return void
+     *
+     * @throws NotFoundHttpException
+     */
+    public static function inspectRoute(?string $route): void
+    {
+        if (config('wirefence.enabled') && ! config('wirefence.uploads', true) && in_array($route, self::UPLOAD_ROUTES, true)) {
+            throw new NotFoundHttpException;
         }
     }
 

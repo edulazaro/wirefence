@@ -8,8 +8,10 @@ use Illuminate\Http\Request;
 use Symfony\Component\HttpFoundation\Response;
 
 /**
- * Turns a blocked address away from the whole application, first of all middleware, so it costs
- * one cache lookup and never reaches a session, the database or Livewire.
+ * Turns a blocked address away from the whole application, as the last global middleware, so it
+ * costs one cache lookup and never reaches a session, the database or Livewire. Last and not
+ * first: behind a proxy, only after Laravel's TrustProxies does the request give the visitor's
+ * address, the one Livewire's hooks blocked, and not the proxy's.
  */
 class BlockFencedClients
 {

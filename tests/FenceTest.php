@@ -6,7 +6,12 @@ use EduLazaro\Wirefence\Events\ClientBlocked;
 use EduLazaro\Wirefence\Fence;
 use EduLazaro\Wirefence\Models\Block;
 use EduLazaro\Wirefence\Signal;
+use EduLazaro\Wirefence\Tests\Fixtures\AvatarForm;
+use Illuminate\Http\Middleware\TrustProxies;
+use Illuminate\Http\Request;
+use Illuminate\Support\Collection;
 use Illuminate\Support\Facades\Event;
+use Illuminate\Testing\TestResponse;
 
 /**
  * What a bot probing Livewire meets: a 400 for the tampered request and a 403 on everything
@@ -125,6 +130,73 @@ class FenceTest extends TestCase
     }
 
     /**
+     * The probe in the logs: "Cannot handle file upload without [Livewire\WithFileUploads]". No
+     * page sends an upload to a component that takes no files, so it blocks at once.
+     *
+     * @return void
+     */
+    public function test_an_upload_to_a_component_that_takes_no_files_blocks_at_once(): void
+    {
+        $this->livewireUpdate([], [$this->uploadCall()])->assertStatus(400);
+
+        $this->page()->assertStatus(403);
+
+        $block = Block::query()->sole();
+        $this->assertSame('upload_probe', $block->signal);
+        $this->assertSame('profile-form', $block->component);
+        $this->assertSame('_startUpload', $block->target);
+    }
+
+    /**
+     * @return void
+     */
+    public function test_an_upload_to_a_component_that_takes_files_goes_through(): void
+    {
+        $this->livewireUpdate([], [$this->uploadCall()], component: AvatarForm::class)->assertOk();
+
+        $this->page()->assertOk();
+        $this->assertSame(0, Block::query()->count());
+    }
+
+    /**
+     * An application that takes no files answers every upload call as if Livewire had no uploads,
+     * even on a component with `WithFileUploads`, and blocks the address.
+     *
+     * @return void
+     */
+    public function test_with_uploads_off_an_upload_call_is_not_found_and_blocks(): void
+    {
+        config(['wirefence.uploads' => false]);
+
+        $this->livewireUpdate([], [$this->uploadCall()], component: AvatarForm::class)->assertNotFound();
+
+        $this->page()->assertStatus(403);
+        $this->assertSame('upload_probe', Block::query()->sole()->signal);
+    }
+
+    /**
+     * Livewire's upload and preview routes are not found either, and blocking nobody: nothing
+     * about a request to them is forged. With uploads on, or the fence off, they are Livewire's,
+     * which wants a signature.
+     *
+     * @return void
+     */
+    public function test_with_uploads_off_the_upload_routes_are_not_found(): void
+    {
+        $this->uploadRoutes()->each->assertStatus(401);
+
+        config(['wirefence.uploads' => false]);
+
+        $this->uploadRoutes()->each->assertNotFound();
+        $this->page()->assertOk();
+        $this->assertSame(0, Block::query()->count());
+
+        config(['wirefence.enabled' => false]);
+
+        $this->uploadRoutes()->each->assertStatus(401);
+    }
+
+    /**
      * A private address means the application does not see its visitors' real one: blocking it
      * would block everybody behind it.
      *
@@ -164,6 +236,29 @@ class FenceTest extends TestCase
 
         $this->assertSame(self::BOT, Block::query()->sole()->ip);
         $this->assertFalse(Fence::isBlocked('172.64.1.1'));
+        $this->withServerVariables(['REMOTE_ADDR' => '172.64.1.1'])->withHeaders(['CF-Connecting-IP' => self::BOT])->get('/ping')->assertStatus(403);
+    }
+
+    /**
+     * Behind a proxy Laravel trusts, the visitor is in X-Forwarded-For: the address blocked for
+     * the probe is the one turned away afterwards, not the proxy's. Each request starts with no
+     * trusted proxy, as under PHP-FPM, and not with the ones the previous request in this process
+     * left behind.
+     *
+     * @return void
+     */
+    public function test_behind_a_trusted_proxy_the_visitor_is_turned_away(): void
+    {
+        TrustProxies::at('10.0.0.1');
+
+        $this->livewireUpdate(['name' => ['x']], [], '10.0.0.1', ['X-Forwarded-For' => self::BOT])->assertStatus(400);
+        $this->assertSame(self::BOT, Block::query()->sole()->ip);
+
+        Request::setTrustedProxies([], 0);
+        $this->withServerVariables(['REMOTE_ADDR' => '10.0.0.1'])->withHeaders(['X-Forwarded-For' => self::BOT])->get('/ping')->assertStatus(403);
+
+        Request::setTrustedProxies([], 0);
+        $this->withServerVariables(['REMOTE_ADDR' => '10.0.0.1'])->withHeaders(['X-Forwarded-For' => '203.0.113.8'])->get('/ping')->assertOk();
     }
 
     /**
@@ -278,5 +373,20 @@ class FenceTest extends TestCase
         $this->artisan('wirefence:prune')->assertSuccessful();
 
         $this->assertSame(['203.0.113.21', '203.0.113.22'], Block::query()->orderBy('ip')->pluck('ip')->all());
+    }
+
+    /**
+     * A file posted to Livewire's upload route and a preview asked from it, unsigned, from the bot.
+     *
+     * @return Collection<int, TestResponse>
+     */
+    private function uploadRoutes(): Collection
+    {
+        $client = $this->withServerVariables(['REMOTE_ADDR' => self::BOT]);
+
+        return collect([
+            $client->post(route('livewire.upload-file')),
+            $client->get(route('livewire.preview-file', ['filename' => 'x.png'])),
+        ]);
     }
 }
